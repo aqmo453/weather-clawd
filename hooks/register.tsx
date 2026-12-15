@@ -175,6 +175,7 @@ const skyFromName = (name: string): Sky => {
 
 const defs = (x: number, y: number) => `<defs>
 <radialGradient id="sunglow"><stop offset="0" stop-color="#ffd66b" stop-opacity=".35"/><stop offset="1" stop-color="#ffd66b" stop-opacity="0"/></radialGradient>
+<radialGradient id="boltglow"><stop offset="0" stop-color="#e8e2ff" stop-opacity=".55"/><stop offset="1" stop-color="#e8e2ff" stop-opacity="0"/></radialGradient>
 <radialGradient id="moonglow"><stop offset="0" stop-color="#dfe6ff" stop-opacity=".22"/><stop offset="1" stop-color="#dfe6ff" stop-opacity="0"/></radialGradient>
 <radialGradient id="mist"><stop offset="0" stop-color="#fff" stop-opacity=".09"/><stop offset=".6" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
 <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
@@ -188,10 +189,12 @@ const SKY_CSS = `
 .mistB{animation:drift 85s ease-in-out -30s infinite alternate-reverse}
 .ripple{animation:ripple 2.4s ease-out infinite;transform-box:fill-box;transform-origin:center}
 @keyframes ripple{from{transform:scale(.15);opacity:.7}to{transform:scale(1);opacity:0}}
-.flash{animation:flash 9s linear infinite}
-@keyframes flash{0%,90%,93%,100%{opacity:0}91%,92%{opacity:.14}}
-.bolt{animation:bolt 9s linear infinite}
-@keyframes bolt{0%,90%,93%,100%{opacity:0}91%,92%{opacity:.9}}
+/* lightning: two bolts out of step, each lighting the clouds and the sky a little. It rises
+   over a fifth of a second and fades over most of a second, never a hard flash, since the app
+   holds a scene still if it flashes */
+.strikeA{animation:strike 7s ease-out infinite}
+.strikeB{animation:strike 7s ease-out -3.4s infinite}
+@keyframes strike{0%,63%,79%,100%{opacity:0}66%,69%{opacity:1}}
 `
 
 const sun = (dim: number, x: number, y: number) =>
@@ -237,9 +240,14 @@ const mudGround = (rippling: boolean) =>
     `<ellipse cx="${x - rx * 0.3}" cy="${y - 2}" rx="${rx * 0.35}" ry="2" fill="#5a6b7c" opacity=".5"/>` +
     (rippling ? `<ellipse class="ripple" style="animation-delay:-${i * 0.8}s" cx="${x}" cy="${y}" rx="${rx * 0.7}" ry="${ry * 0.7}" fill="none" stroke="#9fc3ee" stroke-width="1.5"/>` : '')).join('')
 
-const lightning =
-  `<rect class="flash" x="0" y="0" width="1600" height="900" fill="#fff" opacity="0"/>` +
-  `<path class="bolt" d="M620 60L570 200L615 200L560 360" stroke="#fff2a8" stroke-width="5" fill="none" stroke-linejoin="round" opacity="0"/>`
+// Each strike: a glow in the clouds (drawn behind them), a bolt, and a faint lift of the sky.
+const STRIKES = [['strikeA', 600, 'M620 60L570 200L615 200L560 360'], ['strikeB', 1060, 'M1080 80L1035 210L1075 210L1020 380']] as const
+const cloudGlow = STRIKES.map(([c, x]) =>
+  `<ellipse class="${c}" cx="${x}" cy="160" rx="280" ry="130" fill="url(#boltglow)" opacity="0"/>`).join('')
+const lightning = STRIKES.map(([c, , d]) =>
+  `<g class="${c}" opacity="0"><rect x="0" y="0" width="1600" height="900" fill="#fff" opacity=".05"/>` +
+  `<path d="${d}" stroke="#fff6c8" stroke-width="6" fill="none" stroke-linejoin="round"/>` +
+  `<path d="${d}" stroke="#fff6c8" stroke-width="18" fill="none" stroke-linejoin="round" opacity=".18"/></g>`).join('')
 
 // A deck of clouds across the top. Two of them sit over the sun or moon, wherever it is, drifting
 // out of step. The clouds are solid, so the sun or moon is behind them and peeks through gaps.
@@ -274,6 +282,7 @@ const lightOf = (s: Sky) => (s.fog ? 0.12 : s.storm ? 0.35 : s.rain || s.snow ? 
 const svgFor = (s: Sky) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMax slice"><style>${CSS}${SKY_CSS}</style>${defs(...skyPos(s.arc))}` +
   (s.night ? (s.overcast ? '' : stars) + moon(lightOf(s), ...skyPos(s.arc)) : sun(lightOf(s), ...skyPos(s.arc))) +
+  (s.storm ? cloudGlow : '') +
   cloudsFor(s) +
   (s.storm ? lightning : '') +
   (s.fog ? mist : '') +
@@ -291,7 +300,8 @@ const activityFor = (tool: string): Activity => {
 }
 
 // ---------- the still weather pattern behind the chat ----------
-const GLASS = { blur: 0, opacity: 0.6 }
+// The app's panels (sidebars) over the backdrop: mostly see-through, lightly blurred, so the weather shows.
+const GLASS = { blur: 4, opacity: 0.3 }
 
 let current: Activity = 'idle'
 
@@ -450,7 +460,116 @@ const hatFor = (act: Activity, weather: Kind): Hat => {
 }
 
 // ---------- the scenes ----------
-function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious'): Grid {
+// ---------- play: what he gets up to when idle for a while ----------
+// t runs 0..29 through one play spell (about 18 seconds). Draws what goes behind him into g
+// now, sets his pose, and returns what goes in front of him.
+function play(g: Grid, pose: Pose, weather: Kind, t: number): ((g: Grid) => void)[] {
+  const after: ((g: Grid) => void)[] = []
+  const running = (span: number, speed = 1) => {
+    const dx = -pingPong(Math.floor(t * speed), span)
+    const goingLeft = Math.floor(t * speed) % (2 * span) < span
+    pose.dx = dx
+    pose.step = t % 2
+    pose.dir = goingLeft ? -1 : 1
+    return { x: BX + dx, goingLeft }
+  }
+
+  if (weather === 'snow') {
+    // the snowman he built stands at the left through both games
+    after.push(g => {
+      write(g, 2, 6, '▄▄', DARK)
+      write(g, 2, 7, '••', DARK, WHITE)
+      put(g, 4, 7, '▸', '#e67e22')
+      block(g, 1, 8, 4, 2, WHITE)
+      put(g, 2, 8, '•', DARK, WHITE)
+      put(g, 2, 9, '•', DARK, WHITE)
+    })
+    if (t < 15) {
+      // running back and forth, kicking up snow behind him
+      const { x, goingLeft } = running(4)
+      after.push(g => {
+        const kick = goingLeft ? x + 12 : x - 1
+        put(g, kick, FEET, '⁘', LIGHT)
+        put(g, kick + (goingLeft ? 1 : -1), FEET - 1, '·', LIGHT)
+      })
+    } else {
+      // a snowball fight with the snowman: throw, fly, splat
+      const s = (t - 15) % 5
+      pose.armL = s === 0
+      pose.dir = -1
+      const path: readonly (readonly [number, number])[] = [[BX - 1, 6], [7, 5], [5, 6]]
+      after.push(g => {
+        const at = path[s - 1]
+        if (at !== undefined) put(g, at[0], at[1], '●', WHITE)
+        if (s === 4) {
+          write(g, 1, 6, '✱ ✱', WHITE)
+          put(g, 3, 5, '*', WHITE)
+        }
+      })
+    }
+  } else if (weather === 'rain') {
+    // jumping in a puddle, umbrella down
+    pose.dx = -3
+    pose.dy = [0, -1, -2, -1][t % 4] ?? 0
+    pose.armL = pose.dy < 0
+    pose.armR = pose.dy < 0
+    const x = BX - 3
+    write(g, x - 1, FEET, '▂▃▃▃▃▃▃▃▃▃▃▃▂', '#2f4f7a')
+    if (t % 4 === 0) {
+      after.push(g => {
+        put(g, x - 1, FEET - 1, '╲', SKY)
+        put(g, x + 12, FEET - 1, '╱', SKY)
+        put(g, x - 2, FEET - 2, '˙', SKY)
+        put(g, x + 13, FEET - 2, '˙', SKY)
+      })
+    }
+  } else if (weather === 'clear-day') {
+    // chasing a butterfly that stays just ahead of him
+    pose.eyes = 'shades'
+    const { x, goingLeft } = running(6)
+    after.push(g => {
+      const bx = goingLeft ? x - 2 : x + 13
+      put(g, bx, 4 + (t % 2), t % 2 === 0 ? 'ж' : 'x', '#f29ad8')
+    })
+  } else if (weather === 'clear-night') {
+    // walking about, catching fireflies that blink on and off
+    pose.eyes = 'up'
+    running(4, 0.5)
+    ;([[2, 3], [6, 1], [13, 2], [19, 4], [4, 6], [22, 1]] as const).forEach(([fx, fy], k) => {
+      if ((t + k * 2) % 5 < 3) put(g, (fx + Math.floor(t / 3)) % CW, fy, '•', '#f7e26b')
+    })
+  } else if (weather === 'cloudy') {
+    // running with his kite trailing behind
+    pose.eyes = 'up'
+    pose.armL = true
+    const { x } = running(5)
+    after.push(g => {
+      const kx = Math.max(0, x - 8)
+      put(g, kx + 1, 0, '▄', RED)
+      put(g, kx, 1, '█', RED)
+      put(g, kx + 1, 1, '█', YELLOW)
+      put(g, kx + 2, 1, '█', RED)
+      put(g, kx + 1, 2, '▀', RED)
+      put(g, kx + 1 + (t % 2), 3, '~', RED)
+      ;[0.33, 0.66].forEach(f => put(g, Math.round(kx + 2 + (x - kx - 2) * f), Math.round(2 + (FEET - 5) * f), '·', LIGHT))
+    })
+  } else if (weather === 'fog') {
+    // wandering with his lantern, peering about
+    const { x } = running(5, 0.5)
+    after.push(g => {
+      put(g, x + 12, FEET - 3, '▄', DARK)
+      put(g, x + 12, FEET - 2, ' ', undefined, t % 2 === 0 ? '#ffd66b' : '#e8b84a')
+      put(g, x + 13, FEET - 2, '░', '#ffd66b')
+    })
+  }
+  return after
+}
+
+// While idle he relaxes for half a minute, then plays for half a minute (frames are 0.6 s).
+const PLAY_CYCLE = 60
+const playTime = (f: number) => (f % PLAY_CYCLE >= PLAY_CYCLE / 2 ? (f % PLAY_CYCLE) - PLAY_CYCLE / 2 : -1)
+
+function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious', playAt = -1): Grid {
   const g = grid()
   const pose: Pose = {
     eyes: f % 9 === 0 ? 'blink' : 'open',
@@ -584,6 +703,8 @@ function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious'):
       }
       put(g, bx + 1, 2, '▀', BUBBLE)
     })
+  } else if (act === 'idle' && playAt >= 0 && weather !== 'storm') {
+    after.push(...play(g, pose, weather, playAt))
   } else if (weather === 'snow') {
     const sip = f % 10 < 2
     pose.armR = sip
@@ -686,6 +807,112 @@ const runsOf = (row: (Px | undefined)[]): Px[] =>
     return out
   }, [])
 
+// ---------- wandering: when idle he goes where he likes ----------
+// x is where his left arm stands, in cells from the message box's right edge: negative is
+// over the box. Three places: the ground left of the box, the box's top edge, and the ground
+// right of it, where home is (his full weather scene). Between them he hops up or down.
+const MASCOT_W = 12
+const HOME_X = 11 // the home scene puts him here: drawn 2 cells right of the box, him 9 into it
+
+type Move = 'walk' | 'home' | 'look' | 'jump' | 'wave' | 'dance'
+type Wander = { x: number; target: number; speed: number; move: Move; until: number; lastF: number; dir: number; hop: boolean; seed: number }
+
+const wander: Wander = { x: HOME_X, target: HOME_X, speed: 2, move: 'home', until: 0, lastF: -1, dir: -1, hop: false, seed: 7 }
+
+const roll = (w: Wander) => ((w.seed = (w.seed * 16807) % 2147483647) / 2147483647)
+const between = (w: Wander, lo: number, hi: number) => Math.round(lo + roll(w) * (hi - lo))
+
+// The places he can stand, for a box of this width and a gutter of this width on each side.
+const places = (box: number, gutter: number) => ({
+  left: [-box - gutter + 1, -box - MASCOT_W - 2] as const,
+  top: [-box, -MASCOT_W] as const,
+  right: [2, Math.max(2, gutter - MASCOT_W - 2)] as const,
+})
+
+const goHome = (f: number) => {
+  Object.assign(wander, { x: HOME_X, target: HOME_X, move: 'home', until: f + 40, dir: -1, hop: false })
+}
+
+// One step of his day, once per frame.
+function wanderStep(f: number, box: number, gutter: number) {
+  const w = wander
+  if (f === w.lastF) return
+  w.lastF = f
+  w.hop = false
+  const p = places(box, gutter)
+
+  if (w.move === 'walk') {
+    const d = Math.sign(w.target - w.x)
+    let x = w.x + d * Math.min(w.speed, Math.abs(w.target - w.x))
+    // the gaps between the ground and the box's top: hop across
+    if (x > p.top[1] && x < p.right[0]) {
+      x = d > 0 ? p.right[0] : p.top[1]
+      w.hop = true
+    }
+    if (x > p.left[1] && x < p.top[0]) {
+      x = d > 0 ? p.top[0] : p.left[1]
+      w.hop = true
+    }
+    w.x = x
+    w.dir = d || w.dir
+    if (w.x === w.target) {
+      const moves: Move[] = ['look', 'jump', 'wave', 'dance', 'look']
+      w.move = w.x === HOME_X ? 'home' : moves[between(w, 0, moves.length - 1)] ?? 'look'
+      w.until = f + (w.move === 'home' ? between(w, 40, 90) : between(w, 6, 16))
+    }
+    return
+  }
+
+  if (f < w.until) return
+  // somewhere new: home most often, then the box's top, then the far side
+  const r = roll(w)
+  const [lo, hi] = r < 0.4 ? [HOME_X, HOME_X] : r < 0.75 ? p.top : r < 0.92 ? p.left : p.right
+  w.target = between(w, lo, hi)
+  w.speed = roll(w) < 0.3 ? 4 : 2
+  w.move = 'walk'
+}
+
+// Him alone, in his weather outfit, doing what he is doing: the cells around his body.
+const wanderer = (weather: Kind, f: number): Grid => {
+  const w = wander
+  const g = grid()
+  const moving = w.move === 'walk'
+  const jump = w.move === 'jump' ? ([0, -1, -2, -1][f % 4] ?? 0) : w.move === 'dance' ? -(f % 2) : 0
+  mascot(g, {
+    eyes: f % 9 === 0 ? 'blink' : w.move === 'look' ? 'open' : moving && w.speed > 2 ? 'wide' : 'open',
+    dir: w.move === 'look' ? (Math.floor(f / 3) % 2 === 0 ? -1 : 1) : w.move === 'dance' ? (f % 2 === 0 ? -1 : 1) : w.dir,
+    armL: (moving && f % 2 === 0) || w.move === 'jump' || (w.move === 'dance' && f % 2 === 0),
+    armR: (moving && f % 2 === 1) || w.move === 'jump' || (w.move === 'wave' && f % 2 === 0) || (w.move === 'dance' && f % 2 === 1),
+    hat: hatFor('typing', weather),
+    f,
+    step: moving ? f % 2 : 0,
+    dx: 0,
+    dy: w.hop ? -1 : jump,
+  })
+  return g.map(row => row.slice(BX - 1, BX + MASCOT_W + 1))
+}
+
+// In a thunderstorm he hides behind the message box: drawn lowered into it, so the box cuts
+// off everything below its top edge. He ducks with only his hat showing, and now and then
+// peeks over with wide eyes, shivering. sink is how many rows of him are below the edge.
+const HIDE_X = -MASCOT_W - 6
+const hiding = (f: number) => {
+  const peek = f % 12 >= 5 && f % 12 < 10
+  const g = grid()
+  mascot(g, {
+    eyes: peek ? 'wide' : 'open',
+    dir: peek ? (Math.floor(f / 2) % 2 === 0 ? -1 : 1) : 0,
+    armL: peek,
+    armR: peek,
+    hat: 'rain',
+    f,
+    step: 0,
+    dx: f % 2,
+    dy: 0,
+  })
+  return { rows: g.map(row => row.slice(BX - 1, BX + MASCOT_W + 2)), sink: peek ? 3 : 5 }
+}
+
 // While you type he watches the message box; a moment after you stop, he goes back.
 let lastTyped = 0
 let draftLength = 0
@@ -700,14 +927,21 @@ let failUntil = 0
 const FAIL_MS = 4000
 
 // /mascot-demo: every scene in turn, a few seconds each, then back to the real ones.
-const DEMO: readonly (readonly [Activity, Kind, string, Mood?])[] = [
+// [what he does, the weather, its name in the status line, typing mood, where a play spell starts]
+const DEMO: readonly (readonly [Activity, Kind, string, Mood?, number?])[] = [
   ['idle', 'snow', 'snow: hat, mug and snowman'],
   ['idle', 'rain', 'rain: under his umbrella'],
-  ['idle', 'storm', 'storm: lightning, umbrella flips'],
+  ['idle', 'storm', 'storm: hiding behind the message box'],
   ['idle', 'clear-day', 'sunny: shades and juice'],
   ['idle', 'clear-night', 'night: telescope and shooting stars'],
   ['idle', 'cloudy', 'cloudy: flying a kite'],
   ['idle', 'fog', 'fog: lantern'],
+  ['idle', 'snow', 'playing: running in the snow', undefined, 0],
+  ['idle', 'snow', 'playing: snowball fight', undefined, 15],
+  ['idle', 'rain', 'playing: jumping in puddles', undefined, 0],
+  ['idle', 'clear-day', 'playing: chasing a butterfly', undefined, 0],
+  ['idle', 'clear-night', 'playing: catching fireflies', undefined, 0],
+  ['idle', 'cloudy', 'playing: running with the kite', undefined, 0],
   ['typing', 'snow', 'you start typing: curious', 'curious'],
   ['typing', 'snow', 'you keep typing: unimpressed', 'unimpressed'],
   ['typing', 'snow', 'a long message: annoyed', 'annoyed'],
@@ -723,7 +957,7 @@ const DEMO: readonly (readonly [Activity, Kind, string, Mood?])[] = [
 const DEMO_STEP_MS = 5000
 let weatherStatus = ''
 let realScene = sceneName(skyOfKind('snow', false))
-let demo: readonly [Activity, Kind, string, Mood?] | undefined
+let demo: readonly [Activity, Kind, string, Mood?, number?] | undefined
 const TYPING_PAUSE = 2500
 
 const setActivity = async ($: StateDollar, next: Activity) => {
@@ -891,11 +1125,61 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const mood = demo?.[3] ?? moodAt(now)
     const shown: Activity = demo === undefined && now < failUntil ? 'fail' : act
-    const rows = scene(shown, weather, f, mood).map(runsOf)
+    const start = demo?.[4]
+    const playAt = demo !== undefined ? (start === undefined ? -1 : start + (f % 15)) : playTime(f)
+    // The message box's width: the chat pane less the free gutters on both sides.
+    const boxWidth = e.props.floatColumns - 2 * e.props.maxColumns
+    const gutter = e.props.maxColumns
+    if (act === 'idle' && shown === 'idle' && weather === 'storm' && boxWidth >= 20 && (demo === undefined || demo[4] === undefined)) {
+      goHome(f)
+      const hide = hiding(f)
+      return (
+        <Box width={0}>
+          <Box position="absolute" anchor="above" left={HIDE_X - 1} bottom={-hide.sink} flexDirection="column">
+            {hide.rows.map(runsOf).map(row => (
+              <Box flexDirection="row">
+                {row.map(({ ch, fg, bg }) => (
+                  <Text color={fg} backgroundColor={bg}>{ch}</Text>
+                ))}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )
+    }
+    const canRoam = act === 'idle' && demo === undefined && shown === 'idle' && boxWidth >= 20 && gutter >= MASCOT_W + 4
+    if (canRoam) {
+      wanderStep(f, boxWidth, gutter)
+    } else {
+      goHome(f)
+    }
+    const home = !canRoam || wander.move === 'home'
+    const spot = home ? undefined : { x: wander.x, onBox: wander.x < 0 && wander.x >= -boxWidth }
+    const rows = (home
+      ? scene(shown, weather, f, mood, demo !== undefined ? playAt : playTime(f))
+      : wanderer(weather, f)).map(runsOf)
+    const body = rows.map(row => (
+      <Box flexDirection="row">
+        {row.map(({ ch, fg, bg }) => (
+          <Text color={fg} backgroundColor={bg}>{ch}</Text>
+        ))}
+      </Box>
+    ))
+
+    if (spot !== undefined) {
+      // standing on the message box's top edge, or on the ground left of it
+      return (
+        <Box width={0}>
+          {spot.onBox
+            ? <Box position="absolute" anchor="above" left={spot.x - 1} flexDirection="column">{body}</Box>
+            : <Box position="absolute" left={spot.x - 1} bottom={0} flexDirection="column">{body}</Box>}
+        </Box>
+      )
+    }
 
     return (
       <Box width={0}>
-        <Box position="absolute" anchor="above" right={1} flexDirection="column">
+        <Box position="absolute" left={2} bottom={0} flexDirection="column">
           {rows.map(row => (
             <Box flexDirection="row">
               {row.map(({ ch, fg, bg }) => (
