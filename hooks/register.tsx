@@ -2,7 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { Register, StateDollar, ThemeResult, ThemeSetArgs } from 'claude-code'
 
 type Kind = 'clear-day' | 'clear-night' | 'cloudy' | 'rain' | 'snow' | 'storm' | 'fog'
-type Activity = 'idle' | 'fail' | 'typing' | 'think' | 'bash' | 'read' | 'edit' | 'search'
+type Activity = 'idle' | 'fail' | 'done' | 'typing' | 'think' | 'bash' | 'read' | 'edit' | 'search'
+  | 'web' | 'agent' | 'plan' | 'test' | 'git' | 'install'
 
 const activity = atom({ plugin: 'weather-clawd', key: 'activity' } as const, 'idle')
 const kind = atom({ plugin: 'weather-clawd', key: 'kind' } as const, 'clear-day')
@@ -291,11 +292,20 @@ const svgFor = (s: Sky) =>
   (s.snow ? SNOW : '') +
   `</svg>`
 
-const activityFor = (tool: string): Activity => {
+// What he acts out for a tool call: by the tool, and for a terminal command by what it runs.
+const activityFor = (tool: string, command = ''): Activity => {
   if (/^(Edit|Write|NotebookEdit)$/.test(tool)) return 'edit'
   if (tool === 'Read') return 'read'
-  if (/^(Grep|Glob|WebSearch|WebFetch|ToolSearch)$/.test(tool) || /search|fetch/i.test(tool)) return 'search'
-  if (/^(Bash|PowerShell|Monitor)$/.test(tool)) return 'bash'
+  if (/^(WebSearch|WebFetch)$/.test(tool) || /browser|chrome|navigate/i.test(tool)) return 'web'
+  if (/^(Agent|Task)$/.test(tool) || /start_session/.test(tool)) return 'agent'
+  if (/^TodoWrite$/.test(tool) || /update_plan/.test(tool)) return 'plan'
+  if (/^(Grep|Glob|ToolSearch)$/.test(tool) || /search|fetch/i.test(tool)) return 'search'
+  if (/^(Bash|PowerShell|Monitor)$/.test(tool)) {
+    if (/\b(npm|pnpm|yarn|bun)( run)? test\b|\b(jest|vitest|pytest|mocha|playwright)\b|\b(cargo|go|dotnet) test\b|plugin test/.test(command)) return 'test'
+    if (/^\s*(git|gh)\b/.test(command)) return 'git'
+    if (/\b(npm|pnpm|yarn|bun|pip3?|cargo|winget|choco|brew|apt(-get)?|dotnet|gem) (i|install|add)\b/.test(command)) return 'install'
+    return 'bash'
+  }
   return 'think'
 }
 
@@ -356,7 +366,7 @@ type Eyes = 'x' | 'open' | 'blink' | 'up' | 'down' | 'shades' | 'wide' | 'flat' 
 // How he feels about your typing: curious at first, then unimpressed, then annoyed; deleting gets an eye roll.
 type Mood = 'curious' | 'unimpressed' | 'annoyed' | 'eyeroll'
 type Hat = 'santa' | 'rain' | 'cap' | 'night' | 'beanie' | 'cloud' | undefined
-type Pose = { eyes: Eyes; dir: number; armL: boolean; armR: boolean; hat: Hat; f: number; crossed?: boolean; tap?: boolean; fuming?: boolean; step: number; dx: number; dy: number }
+type Pose = { eyes: Eyes; dir: number; armL: boolean; armR: boolean; hat: Hat; f: number; crossed?: boolean; tap?: boolean; fuming?: boolean; sweat?: boolean; step: number; dx: number; dy: number }
 
 function mascot(g: Grid, p: Pose) {
   const x = BX + p.dx
@@ -404,6 +414,10 @@ function mascot(g: Grid, p: Pose) {
   } else if (p.hat === 'beanie') {
     block(g, x + 2, y - 5, 8, 1, '#7f8c8d')
     put(g, x + 6, y - 6, '●', '#aab4b8')
+  }
+  if (p.sweat) {
+    // a long job: a drop of sweat, and now and then he wipes his brow
+    put(g, x + 12, y - 4 + (p.f % 3), '٥', SKY)
   }
   if (p.fuming) {
     put(g, x, y - 5 - (p.f % 2), '≈', '#cfcfcf')
@@ -569,7 +583,7 @@ function play(g: Grid, pose: Pose, weather: Kind, t: number): ((g: Grid) => void
 const PLAY_CYCLE = 60
 const playTime = (f: number) => (f % PLAY_CYCLE >= PLAY_CYCLE / 2 ? (f % PLAY_CYCLE) - PLAY_CYCLE / 2 : -1)
 
-function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious', playAt = -1): Grid {
+function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious', playAt = -1, sweaty = false): Grid {
   const g = grid()
   const pose: Pose = {
     eyes: f % 9 === 0 ? 'blink' : 'open',
@@ -578,6 +592,7 @@ function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious', 
     armR: false,
     hat: hatFor(act, weather),
     f,
+    sweat: sweaty && !['idle', 'typing', 'fail', 'done'].includes(act),
     step: act === 'idle' ? Math.floor(f / 3) % 2 : 0,
     dx: 0,
     dy: 0,
@@ -602,6 +617,14 @@ function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious', 
       write(g, 1, 4, say, '#ff8a7a', BUBBLE)
       put(g, say.length, 5, '▀', BUBBLE)
     })
+  } else if (act === 'think' && playAt >= 0) {
+    // thinking, take two: pacing back and forth, hand on chin
+    pose.eyes = 'up'
+    pose.dx = -pingPong(f, 4)
+    pose.step = f % 2
+    pose.dir = Math.floor(f / 4) % 2 === 0 ? -1 : 1
+    pose.armR = true
+    after.push(g => put(g, BX + pose.dx + 12, 4 + (f % 2), f % 4 < 2 ? '?' : '·', LIGHT))
   } else if (act === 'think') {
     pose.eyes = 'up'
     pose.dir = f % 8 < 4 ? 1 : -1
@@ -612,6 +635,114 @@ function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious', 
       put(g, BX + 10, 3, '○', LIGHT)
       block(g, BX + 5, 1, 9, 2, LIGHT)
       write(g, BX + 9 - Math.floor(thought.length / 2), 1, thought, DARK, LIGHT)
+    })
+  } else if (act === 'web') {
+    // browsing: a little browser window, the page loading in
+    pose.eyes = 'down'
+    pose.dir = -1
+    pose.armL = f % 3 === 0
+    after.push(g => {
+      block(g, 0, 5, 9, 1, '#5a6b7c')
+      write(g, 1, 5, '•••', '#e8e8e8', '#5a6b7c')
+      block(g, 0, 6, 9, 3, '#ececec')
+      write(g, 1, 6, '▬▬▬▬', '#4a78c9', '#ececec')
+      write(g, 1, 7, '──── ──', '#9a9a9a', '#ececec')
+      write(g, 0, 8, '█'.repeat(1 + (f % 9)), '#4a78c9', '#ececec')
+    })
+  } else if (act === 'agent') {
+    // sending helpers: two little ones run about while he points the way
+    pose.eyes = 'down'
+    pose.dir = -1
+    pose.armL = true
+    const helper = (x: number, step: number) => {
+      block(g, x, FEET - 1, 3, 1, BODY)
+      put(g, x, FEET - 1, '•', DARK, BODY)
+      put(g, x + 2, FEET - 1, '•', DARK, BODY)
+      put(g, x, FEET, step === 0 ? '▘' : '▝', BODY)
+      put(g, x + 2, FEET, step === 0 ? '▝' : '▘', BODY)
+    }
+    after.push(() => {
+      helper(pingPong(f, 5), f % 2)
+      helper(5 - pingPong(f + 3, 5), (f + 1) % 2)
+      if (f % 8 < 3) {
+        block(g, 2, 5, 5, 1, BUBBLE)
+        write(g, 3, 5, 'go!', '#ffffff', BUBBLE)
+      }
+    })
+  } else if (act === 'plan') {
+    // planning: ticking items off a clipboard
+    pose.eyes = 'down'
+    pose.dir = -1
+    pose.armL = f % 2 === 0
+    const done = Math.floor(f / 3) % 5
+    after.push(g => {
+      block(g, 1, 5, 7, 5, '#a07a48')
+      put(g, 4, 5, '▀', GRAY, '#a07a48')
+      block(g, 2, 6, 5, 3, PAPER)
+      for (let r = 0; r < 3; r++) {
+        put(g, 2, 6 + r, r < done ? '✔' : '□', r < done ? '#2e8b57' : INK, PAPER)
+        write(g, 3, 6 + r, '───', INK, PAPER)
+      }
+    })
+  } else if (act === 'test') {
+    // testing: a test tube bubbles, then the ticks come in
+    pose.eyes = f % 12 >= 9 ? 'wide' : 'down'
+    pose.dir = -1
+    const level = f % 6
+    after.push(g => {
+      for (let y = 5; y <= 9; y++) {
+        put(g, 1, y, '│', GRAY)
+        put(g, 3, y, '│', GRAY)
+        put(g, 2, y, ' ', undefined, 9 - y < level ? GREEN : undefined)
+      }
+      write(g, 1, 10, '╰─╯', GRAY)
+      if (level > 2) put(g, 2 + (f % 2), 4 - (f % 2), 'o', GREEN)
+      const ticks = Math.max(0, Math.floor((f % 12) / 3) - 0)
+      for (let r = 0; r < ticks && r < 3; r++) put(g, 6, 6 + r, '✔', GREEN)
+    })
+  } else if (act === 'git') {
+    // git: a branch grows off the main line and merges back
+    pose.eyes = 'down'
+    pose.dir = -1
+    const stage = f % 6
+    after.push(g => {
+      for (let y = 4; y <= 9; y++) put(g, 2, y, '│', GRAY)
+      put(g, 2, 4, '●', BODY)
+      if (stage >= 1) put(g, 3, 5, '╲', GREEN)
+      if (stage >= 2) put(g, 4, 6, '●', GREEN)
+      if (stage >= 3) put(g, 4, 7, '│', GREEN)
+      if (stage >= 4) put(g, 3, 8, '╱', GREEN)
+      if (stage >= 5) put(g, 2, 9, '◆', YELLOW)
+    })
+  } else if (act === 'install') {
+    // installing: boxes drop in and stack up
+    pose.eyes = 'up'
+    pose.dir = -1
+    pose.armL = f % 6 >= 4
+    const stacked = Math.floor(f / 6) % 4
+    after.push(g => {
+      for (let k = 0; k < stacked; k++) {
+        block(g, 2, FEET - k, 5, 1, '#b8864b')
+        put(g, 4, FEET - k, '╪', '#7a5230', '#b8864b')
+      }
+      const y = 2 + (f % 6) * Math.max(1, Math.floor((FEET - stacked - 2) / 5))
+      if (y < FEET - stacked) {
+        block(g, 2, y, 5, 1, '#c9965b')
+        put(g, 4, y, '╪', '#7a5230', '#c9965b')
+      }
+    })
+  } else if (act === 'done') {
+    // the job is done: a little celebration
+    pose.dy = [0, -1, -2, -1][f % 4] ?? 0
+    pose.armL = true
+    pose.armR = true
+    pose.dir = 0
+    after.push(g => {
+      ;([[1, 2], [5, 1], [8, 3], [21, 2], [23, 4], [3, 5], [18, 1]] as const).forEach(([x, y], k) =>
+        put(g, x, (y + f + k) % 7, '▪', ['#f2c14e', '#e74c3c', '#58d68d', '#4a78c9', '#f29ad8'][k % 5]))
+      block(g, BX + 8, 1, 7, 1, BUBBLE)
+      write(g, BX + 9, 1, 'done!', '#ffffff', BUBBLE)
+      put(g, BX + 9, 2, '▀', BUBBLE)
     })
   } else if (act === 'bash') {
     pose.eyes = 'down'
@@ -926,6 +1057,14 @@ const moodAt = (now: number): Mood =>
 let failUntil = 0
 const FAIL_MS = 4000
 
+// When a turn that took a while ends well, he celebrates for a few seconds; after a while on one
+// job he starts to sweat.
+let workSince = 0
+let doneUntil = 0
+const DONE_MS = 3500
+const DONE_AFTER_MS = 8000
+const SWEAT_AFTER_MS = 30000
+
 // /mascot-demo: every scene in turn, a few seconds each, then back to the real ones.
 // [what he does, the weather, its name in the status line, typing mood, where a play spell starts]
 const DEMO: readonly (readonly [Activity, Kind, string, Mood?, number?])[] = [
@@ -953,6 +1092,15 @@ const DEMO: readonly (readonly [Activity, Kind, string, Mood?, number?])[] = [
   ['search', 'fog', 'Claude searches (fog)'],
   ['think', 'storm', 'Claude is thinking (storm)'],
   ['fail', 'snow', 'a task failed'],
+  ['think', 'snow', 'thinking, pacing about', undefined, 20],
+  ['web', 'snow', 'Claude browses the web'],
+  ['agent', 'snow', 'Claude sends helper agents'],
+  ['plan', 'snow', 'Claude makes a plan'],
+  ['test', 'snow', 'Claude runs the tests'],
+  ['git', 'snow', 'Claude uses git'],
+  ['install', 'snow', 'Claude installs packages'],
+  ['bash', 'snow', 'a long job: sweating'],
+  ['done', 'snow', 'Claude finished: celebrating'],
 ]
 const DEMO_STEP_MS = 5000
 let weatherStatus = ''
@@ -1080,12 +1228,14 @@ export const register: Register = (on, options) => {
 
   on('turn.start', async ($, e, next) => {
     draftLength = 0
+    workSince = await $.clock.now()
     await setActivity($, 'think')
     return next(e)
   })
 
   on('tool.call', async ($, e, next) => {
-    await setActivity($, activityFor(e.tool)).catch(() => {})
+    const command = (e as { command?: unknown }).command
+    await setActivity($, activityFor(e.tool, typeof command === 'string' ? command : '')).catch(() => {})
     const result = await next(e)
     if (result.isError === true) {
       failUntil = (await $.clock.now()) + FAIL_MS
@@ -1094,8 +1244,11 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    const now = await $.clock.now()
     if (e.reason === 'error') {
-      failUntil = (await $.clock.now()) + FAIL_MS
+      failUntil = now + FAIL_MS
+    } else if (e.reason === 'answer' && now - workSince > DONE_AFTER_MS) {
+      doneUntil = now + DONE_MS
     }
     await setActivity($, 'idle')
     return next(e)
@@ -1124,7 +1277,8 @@ export const register: Register = (on, options) => {
     const f = Number(await read($, frame)) || 0
     const now = await $.clock.now()
     const mood = demo?.[3] ?? moodAt(now)
-    const shown: Activity = demo === undefined && now < failUntil ? 'fail' : act
+    const shown: Activity = demo !== undefined ? act : now < failUntil ? 'fail' : act === 'idle' && now < doneUntil ? 'done' : act
+    const sweaty = demo !== undefined ? demo[2].includes('sweat') : now - workSince > SWEAT_AFTER_MS
     const start = demo?.[4]
     const playAt = demo !== undefined ? (start === undefined ? -1 : start + (f % 15)) : playTime(f)
     // The message box's width: the chat pane less the free gutters on both sides.
@@ -1156,7 +1310,7 @@ export const register: Register = (on, options) => {
     const home = !canRoam || wander.move === 'home'
     const spot = home ? undefined : { x: wander.x, onBox: wander.x < 0 && wander.x >= -boxWidth }
     const rows = (home
-      ? scene(shown, weather, f, mood, demo !== undefined ? playAt : playTime(f))
+      ? scene(shown, weather, f, mood, demo !== undefined ? playAt : playTime(f), sweaty)
       : wanderer(weather, f)).map(runsOf)
     const body = rows.map(row => (
       <Box flexDirection="row">
