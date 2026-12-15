@@ -1,0 +1,7 @@
+{
+  "name": "weather-clawd-local",
+  "owner": { "name": "local" },
+  "plugins": [
+    { "name": "weather-clawd", "source": "./", "description": "A little orange mascot and the local weather behind the chat." }
+  ]
+}

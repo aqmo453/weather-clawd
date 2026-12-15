@@ -1,0 +1,26 @@
+{
+  "name": "weather-clawd",
+  "version": "0.3.0",
+  "description": "A little orange mascot sits beside the message box: he acts out what Claude is doing, reacts to your typing, and dresses for the real weather, which also falls behind the chat with a moving sun and moon.",
+  "types": "./types/index.d.ts",
+  "network": {
+    "hosts": [
+      "api.open-meteo.com",
+      "wttr.in"
+    ]
+  },
+  "userConfig": {
+    "latitude": {
+      "type": "string",
+      "title": "Latitude",
+      "description": "Where to get the weather for, such as 51.51. Leave empty to guess it from your internet connection.",
+      "default": ""
+    },
+    "longitude": {
+      "type": "string",
+      "title": "Longitude",
+      "description": "Where to get the weather for, such as -0.13. Leave empty to guess it from your internet connection.",
+      "default": ""
+    }
+  }
+}
