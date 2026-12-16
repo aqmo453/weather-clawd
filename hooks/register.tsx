@@ -394,7 +394,7 @@ function mascot(g: Grid, p: Pose) {
     put(g, x + 3 + p.dir, y - 3, eye, DARK, BODY)
     put(g, x + 8 + p.dir, y - 3, p.eyes === 'angry' ? '▛' : eye, DARK, BODY)
   }
-  block(g, x + 1, y - 4, 10, 1, p.hat === 'santa' ? WHITE : p.hat === 'beanie' ? '#5f6b6d' : BODY)
+  block(g, x + 1, y - 4, 10, 1, p.hat === 'santa' ? WHITE : p.hat === 'beanie' ? '#a3adb1' : BODY)
   if (p.hat === 'santa') {
     block(g, x + 3, y - 5, 6, 1, RED)
     write(g, x + 6, y - 6, '▄▄', RED)
@@ -424,9 +424,9 @@ function mascot(g: Grid, p: Pose) {
     put(g, x + 11, y - 6 + (p.f % 2), '≈', '#cfcfcf')
   }
   if (p.hat === 'cloud') {
-    write(g, x + 4, y - 7, '▄▄▄', '#bfc5cc')
-    block(g, x + 2, y - 6, 7, 1, '#bfc5cc')
-    if (p.f % 4 === 0) put(g, x + 4, y - 5, '╷', SKY)
+    // a grey flat cap for a cloudy day: sitting on his head, brim out to the side
+    block(g, x + 2, y - 5, 8, 1, '#7d8796')
+    block(g, x + 10, y - 5, 2, 1, '#5d6674')
   }
 }
 
