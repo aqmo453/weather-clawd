@@ -13,7 +13,7 @@ A Claude Code desktop mod: a little orange mascot sits beside the message box, a
 
 *Rendered from the mod's own drawing code; in the app the weather falls, the sun and moon cross the sky, and he walks around.*
 
-When idle he wanders: along the top of the message box, over to the far side, walking or running, and stops to look around, jump, wave or dance. At home he plays in the weather. When Claude works he acts it out (thinking, typing on a laptop, reading, writing, searching), and while you type he gets more annoyed the longer your message is. `/mascot-demo` shows every scene.
+When idle he wanders: along the top of the message box, over to the far side, walking or running, and stops to look around, jump, wave or dance. At home he plays in the weather. When Claude works he acts it out (thinking, typing on a laptop, reading, writing, searching), and while you type he gets more annoyed the longer your message is. `/mascot-demo` shows every scene. He celebrates over your weather: fireworks after a push, confetti when tests pass, sparkles after a commit, balloons when a long job finishes. `/party` (or `/party confetti`, `stars`, `balloons`) shows them on demand.
 
 Weather comes from [Open-Meteo](https://open-meteo.com); your location is guessed via [wttr.in](https://wttr.in) unless you set latitude/longitude in the plugin settings.
 

@@ -107,7 +107,10 @@ const kindFor = (code: number, hour: number): Kind => {
 // snow and drifts; a storm adds flashes to the rain.
 // arc: how far the sun (by day) or moon (by night) is across the sky, 0 rising to 1 setting.
 // ground: snow lying outside, whether or not it is snowing now; deep: 3 cm or more, else a dusting.
-type Sky = { night: boolean; arc: number; ground: boolean; deep: boolean; rain: boolean; snow: boolean; storm: boolean; fog: boolean; overcast: boolean }
+// Celebrations over the sky, each with its own letter in the scene's name.
+type Party = 'fireworks' | 'confetti' | 'stars' | 'balloons'
+const PARTY_LETTER = { fireworks: 'y', confetti: 'c', stars: 'k', balloons: 'b' } as const
+type Sky = { night: boolean; arc: number; ground: boolean; deep: boolean; rain: boolean; snow: boolean; storm: boolean; fog: boolean; overcast: boolean; party?: Party }
 
 const STORM_CODES = CODES.storm
 const SNOW_CODES = CODES.snow
@@ -119,6 +122,8 @@ const CLOUD_CODES = CODES.cloudy
 // first weather check, 7:00 and 19:00.
 let sunRise = 7
 let sunSet = 19
+// Under 12°C: no sunglasses and cold drink on a sunny day; a beanie on clear or cloudy ones.
+let cold = false
 // "2026-12-15T07:34" as 7.57; undefined for anything else.
 const hoursOf = (time: unknown) => {
   const m = typeof time === 'string' ? /T(\d{2}):(\d{2})/.exec(time) : null
@@ -168,10 +173,10 @@ const skyOfKind = (k: Kind, night: boolean, arc = 0.5): Sky => ({
 // The app takes only letters, digits, _ and - in a scene's name.
 const FLAGS = { ground: 'g', deep: 'p', rain: 'r', snow: 's', storm: 't', fog: 'f', overcast: 'o' } as const
 const sceneName = (s: Sky) =>
-  'wx-' + (s.night ? 'n' : 'd') + (Object.keys(FLAGS) as (keyof typeof FLAGS)[]).filter(k => s[k]).map(k => FLAGS[k]).join('') + '_' + Math.round(s.arc * 50)
+  'wx-' + (s.night ? 'n' : 'd') + (Object.keys(FLAGS) as (keyof typeof FLAGS)[]).filter(k => s[k]).map(k => FLAGS[k]).join('') + (s.party ? PARTY_LETTER[s.party] : '') + '_' + Math.round(s.arc * 50)
 const skyFromName = (name: string): Sky => {
   const [f = 'ds', at = '25'] = (name.startsWith('wx-') ? name.slice(3) : 'ds').split('_')
-  return { night: f[0] === 'n', arc: Math.min(1, Math.max(0, Number(at) / 50 || 0)), ground: f.includes('g'), deep: f.includes('p'), rain: f.includes('r'), snow: f.includes('s'), storm: f.includes('t'), fog: f.includes('f'), overcast: f.includes('o') }
+  return { night: f[0] === 'n', arc: Math.min(1, Math.max(0, Number(at) / 50 || 0)), ground: f.includes('g'), deep: f.includes('p'), rain: f.includes('r'), snow: f.includes('s'), storm: f.includes('t'), fog: f.includes('f'), overcast: f.includes('o'), party: (Object.keys(PARTY_LETTER) as Party[]).find(k => f.includes(PARTY_LETTER[k])) }
 }
 
 const defs = (x: number, y: number) => `<defs>
@@ -280,6 +285,44 @@ const SNOW = flakes(70)
 // How much of the sun or moon shows: all of it when clear, barely any in fog.
 const lightOf = (s: Sky) => (s.fog ? 0.12 : s.storm ? 0.35 : s.rain || s.snow ? 0.45 : s.overcast ? 0.6 : 1)
 
+// Fireworks: rings of sparks that burst one after another, over whatever sky is showing.
+const BURSTS = [[260, 250, '#ffd166'], [1330, 200, '#ff6b9d'], [620, 150, '#7ee0ff'], [1040, 300, '#a5f07a'], [200, 520, '#c79bff'], [1420, 480, '#ff9f5a']] as const
+const fireworks =
+  `<style>.fw{animation:fw 1.8s ease-out infinite}@keyframes fw{0%{transform:scale(.05);opacity:0}8%{opacity:1}65%{transform:scale(1);opacity:.9}100%{transform:scale(1.15) translateY(14px);opacity:0}}</style>` +
+  BURSTS.map(([x, y, colour], i) =>
+    `<g transform="translate(${x} ${y})"><g class="fw" opacity="0" style="animation-delay:${(i * 0.45) % 1.8}s">` +
+    Array.from({ length: 16 }, (_, n) => {
+      const a = (n * Math.PI) / 8
+      const [dx, dy] = [Math.cos(a), Math.sin(a)]
+      return `<path d="M${(dx * 55).toFixed(1)} ${(dy * 55).toFixed(1)}L${(dx * 105).toFixed(1)} ${(dy * 105).toFixed(1)}" stroke="${colour}" stroke-width="5" stroke-linecap="round"/>` +
+        `<circle cx="${(dx * 132).toFixed(1)}" cy="${(dy * 132).toFixed(1)}" r="4" fill="#fff"/>`
+    }).join('') +
+    `</g></g>`).join('')
+
+// Confetti: coloured paper falling and turning, all the way down the sky.
+const CONFETTI_COLOURS = ['#ffd166', '#ff6b9d', '#7ee0ff', '#a5f07a', '#c79bff', '#ff9f5a']
+const confetti =
+  `<style>.cf{animation:cf 3.2s linear infinite}@keyframes cf{0%{transform:translateY(-40px) rotate(0)}100%{transform:translateY(960px) rotate(720deg)}}</style>` +
+  Array.from({ length: 56 }, (_, i) =>
+    `<g transform="translate(${(i * 97) % 1600} 0)"><rect class="cf" x="0" y="0" width="${9 + (i % 3) * 3}" height="${14 + (i % 4) * 2}" rx="2" fill="${CONFETTI_COLOURS[i % CONFETTI_COLOURS.length]}" style="animation-delay:-${((i * 0.37) % 3.2).toFixed(2)}s;animation-duration:${(2.6 + (i % 5) * 0.3).toFixed(1)}s;transform-box:fill-box;transform-origin:center"/></g>`).join('')
+
+// Sparkles: gold four-point stars that pop in and out over the sky.
+const STAR_AT = [[220, 160], [520, 300], [860, 120], [1180, 260], [1420, 130], [340, 520], [760, 440], [1080, 540], [1500, 420], [130, 330], [650, 560], [1300, 380]] as const
+const stars4 =
+  `<style>.sp{animation:sp 1.4s ease-in-out infinite}@keyframes sp{0%,100%{transform:scale(0);opacity:0}50%{transform:scale(1);opacity:1}}</style>` +
+  STAR_AT.map(([x, y], i) =>
+    `<g transform="translate(${x} ${y})"><g class="sp" opacity="0" style="animation-delay:${((i * 0.23) % 1.4).toFixed(2)}s"><path d="M0 -26L6 -6L26 0L6 6L0 26L-6 6L-26 0L-6 -6Z" fill="${i % 2 ? '#fff3b0' : '#ffd166'}"/></g></g>`).join('')
+
+// Balloons: rising from the bottom, swaying a little.
+const balloons =
+  `<style>.bl{animation:bl 5s ease-in infinite}@keyframes bl{0%{transform:translate(0,0);opacity:0}8%{opacity:1}100%{transform:translate(30px,-1100px);opacity:1}}</style>` +
+  Array.from({ length: 9 }, (_, i) =>
+    `<g transform="translate(${160 + i * 170} 900)"><g class="bl" opacity="0" style="animation-delay:${((i * 0.55) % 4.4).toFixed(2)}s">` +
+    `<path d="M0 62Q-10 100 0 140" stroke="#cfd6e4" stroke-width="2" fill="none"/>` +
+    `<ellipse cx="0" cy="0" rx="34" ry="44" fill="${CONFETTI_COLOURS[i % CONFETTI_COLOURS.length]}"/><ellipse cx="-11" cy="-16" rx="7" ry="11" fill="#fff" opacity=".35"/></g></g>`).join('')
+
+const PARTIES: Record<Party, string> = { fireworks, confetti, stars: stars4, balloons }
+
 const svgFor = (s: Sky) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMax slice"><style>${CSS}${SKY_CSS}</style>${defs(...skyPos(s.arc))}` +
   (s.night ? (s.overcast ? '' : stars) + moon(lightOf(s), ...skyPos(s.arc)) : sun(lightOf(s), ...skyPos(s.arc))) +
@@ -290,6 +333,7 @@ const svgFor = (s: Sky) =>
   (s.rain && (s.snow || s.ground) ? mudGround(true) + `<g opacity=".55">${snowGround}</g>` : s.snow || s.deep ? snowGround : s.ground ? dusting : s.rain ? mudGround(true) : '') +
   (s.rain ? (s.storm ? STORM_RAIN : RAIN) : '') +
   (s.snow ? SNOW : '') +
+  (s.party ? PARTIES[s.party] : '') +
   `</svg>`
 
 // What he acts out for a tool call: by the tool, and for a terminal command by what it runs.
@@ -301,7 +345,7 @@ const activityFor = (tool: string, command = ''): Activity => {
   if (/^TodoWrite$/.test(tool) || /update_plan/.test(tool)) return 'plan'
   if (/^(Grep|Glob|ToolSearch)$/.test(tool) || /search|fetch/i.test(tool)) return 'search'
   if (/^(Bash|PowerShell|Monitor)$/.test(tool)) {
-    if (/\b(npm|pnpm|yarn|bun)( run)? test\b|\b(jest|vitest|pytest|mocha|playwright)\b|\b(cargo|go|dotnet) test\b|plugin test/.test(command)) return 'test'
+    if (TEST_RE.test(command)) return 'test'
     if (/^\s*(git|gh)\b/.test(command)) return 'git'
     if (/\b(npm|pnpm|yarn|bun|pip3?|cargo|winget|choco|brew|apt(-get)?|dotnet|gem) (i|install|add)\b/.test(command)) return 'install'
     return 'bash'
@@ -318,6 +362,34 @@ let current: Activity = 'idle'
 // The scene's name goes under both keys, as Anthropic's theme-examples does: newer engines read scene, older ones id.
 async function setScene($: { theme: { set(args: ThemeSetArgs): Promise<ThemeResult> } }, scene: string): Promise<ThemeResult> {
   return $.theme.set({ backdrop: { scene, id: scene, glass: GLASS } } as unknown as ThemeSetArgs)
+}
+
+// A few seconds of celebration over the sky, then the sky as it was; he cheers along.
+const PARTY_MS: Record<Party, number> = { fireworks: 7000, confetti: 5000, stars: 4000, balloons: 6000 }
+let partying = false
+async function celebrate($: {
+  theme: { set(args: ThemeSetArgs): Promise<ThemeResult> }
+  clock: { now(): Promise<number>; after(ms: number, run: () => void): unknown }
+}, kind: Party): Promise<void> {
+  if (partying || demo !== undefined) return
+  partying = true
+  doneUntil = (await $.clock.now()) + PARTY_MS[kind]
+  $.clock.after(PARTY_MS[kind], () => {
+    partying = false
+    void setScene($, realScene)
+  })
+  await setScene($, sceneName({ ...skyFromName(realScene), party: kind }))
+}
+
+const TEST_RE = /\b(npm|pnpm|yarn|bun)( run)? test\b|\b(jest|vitest|pytest|mocha|playwright)\b|\b(cargo|go|dotnet) test\b|plugin test/
+// What a finished terminal command is worth celebrating with: work that left this computer (a push, or a
+// pull request combined into its branch) gets fireworks; passing tests, confetti; a commit, sparkles.
+const celebrationFor = (command: string): Party | undefined => {
+  if (/--dry-run/.test(command)) return undefined
+  if (/\b(git\s+push|gh\s+pr\s+merge)\b/.test(command)) return 'fireworks'
+  if (TEST_RE.test(command)) return 'confetti'
+  if (/\bgit\s+commit\b/.test(command)) return 'stars'
+  return undefined
 }
 
 // ---------- the mascot beside the message box, in block characters ----------
@@ -466,10 +538,10 @@ const hatFor = (act: Activity, weather: Kind): Hat => {
     case 'snow': return 'santa'
     case 'rain':
     case 'storm': return idle ? undefined : 'rain'
-    case 'clear-day': return idle ? undefined : 'cap'
+    case 'clear-day': return cold ? 'beanie' : idle ? undefined : 'cap'
     case 'clear-night': return 'night'
     case 'fog': return 'beanie'
-    case 'cloudy': return idle ? undefined : 'cloud'
+    case 'cloudy': return cold ? 'beanie' : idle ? undefined : 'cloud'
   }
 }
 
@@ -538,10 +610,10 @@ function play(g: Grid, pose: Pose, weather: Kind, t: number): ((g: Grid) => void
       })
     }
   } else if (weather === 'clear-day') {
-    // chasing a butterfly that stays just ahead of him
-    pose.eyes = 'shades'
+    // chasing a butterfly that stays just ahead of him (none in the cold)
+    pose.eyes = cold ? 'open' : 'shades'
     const { x, goingLeft } = running(6)
-    after.push(g => {
+    if (!cold) after.push(g => {
       const bx = goingLeft ? x - 2 : x + 13
       put(g, bx, 4 + (t % 2), t % 2 === 0 ? 'ж' : 'x', '#f29ad8')
     })
@@ -871,11 +943,11 @@ function scene(act: Activity, weather: Kind, f: number, mood: Mood = 'curious', 
       }
     })
   } else if (weather === 'clear-day') {
-    pose.eyes = 'shades'
+    pose.eyes = cold ? 'open' : 'shades'
     pose.dy = f % 25 === 0 ? -1 : 0
-    const sip = f % 8 < 2
+    const sip = !cold && f % 8 < 2
     pose.armR = sip
-    after.push(g => {
+    if (!cold) after.push(g => {
       const gy = sip ? FEET - 3 : FEET - 2
       put(g, BX + 12, gy, ' ', undefined, '#f2b632')
       put(g, BX + 12, gy - 1, '╿', '#d63d3d')
@@ -1105,6 +1177,8 @@ const DEMO: readonly (readonly [Activity, Kind, string, Mood?, number?])[] = [
 const DEMO_STEP_MS = 5000
 let weatherStatus = ''
 let realScene = sceneName(skyOfKind('snow', false))
+// True once the weather has picked realScene.
+let hasScene = false
 let demo: readonly [Activity, Kind, string, Mood?, number?] | undefined
 const TYPING_PAUSE = 2500
 
@@ -1136,7 +1210,6 @@ export const register: Register = (on, options) => {
     let lastCode: number | undefined
     let lastDepth = 0
     let lastDusting = false
-    let applied = false
     const apply = async () => {
       if (lastCode === undefined) return
       const at = new Date(await $.clock.now())
@@ -1144,8 +1217,8 @@ export const register: Register = (on, options) => {
       const scene = sceneName(skyFor(lastCode, hour, lastDepth, lastDusting))
       await update($, kind, () => kindFor(lastCode ?? 0, hour))
       // Not drawn yet just means no window is attached yet (as at startup): the look waits for it.
-      if (applied && scene === realScene) return
-      applied = true
+      if (hasScene && scene === realScene) return
+      hasScene = true
       realScene = scene
       if (demo === undefined) await setScene($, realScene)
     }
@@ -1167,6 +1240,7 @@ export const register: Register = (on, options) => {
         }
         lastCode = Number(now.weather_code)
         lastDepth = Number(now.snow_depth) || 0
+        cold = Number(now.temperature_2m) < 12
         // A dusting the model rounds to nothing: snow fell yesterday or today, and it is still cold.
         const fallen = ((data.daily?.snowfall_sum ?? []) as unknown[]).reduce<number>((sum, v) => sum + (Number(v) || 0), 0)
         lastDusting = fallen >= 0.2 && Number(now.temperature_2m) <= 3
@@ -1179,6 +1253,7 @@ export const register: Register = (on, options) => {
     }
 
     await $.command.register({ name: 'mascot-demo', description: 'Show every scene the mascot has, 5 seconds each' })
+    await $.command.register({ name: 'party', description: 'Celebrate over your weather: fireworks, confetti, stars or balloons' })
     await refresh()
     $.clock.every(10 * 60 * 1000, refresh)
     $.clock.every(5 * 60 * 1000, apply)
@@ -1191,6 +1266,13 @@ export const register: Register = (on, options) => {
     })
 
     return next(e)
+  })
+
+  on('command.run', { command: 'party' }, async ($, e) => {
+    const kind = e.args.trim().toLowerCase() || 'fireworks'
+    if (!(kind in PARTY_MS)) return { text: 'Try /party fireworks, confetti, stars or balloons.' }
+    await celebrate($, kind as Party)
+    return { text: 'Party!' }
   })
 
   on('command.run', { command: 'mascot-demo' }, async $ => {
@@ -1227,6 +1309,8 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.start', async ($, e, next) => {
+    // Another theme plugin may have cleared or covered the sky since the last turn: put it back.
+    if (hasScene && demo === undefined && !partying) await setScene($, realScene).catch(() => {})
     draftLength = 0
     workSince = await $.clock.now()
     await setActivity($, 'think')
@@ -1239,6 +1323,9 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     if (result.isError === true) {
       failUntil = (await $.clock.now()) + FAIL_MS
+    } else if (typeof command === 'string' && result.deny === undefined) {
+      const party = celebrationFor(command)
+      if (party !== undefined) await celebrate($, party).catch(() => {})
     }
     return result
   })
@@ -1249,6 +1336,7 @@ export const register: Register = (on, options) => {
       failUntil = now + FAIL_MS
     } else if (e.reason === 'answer' && now - workSince > DONE_AFTER_MS) {
       doneUntil = now + DONE_MS
+      await celebrate($, 'balloons').catch(() => {})
     }
     await setActivity($, 'idle')
     return next(e)
