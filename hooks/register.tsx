@@ -285,41 +285,51 @@ const SNOW = flakes(70)
 // How much of the sun or moon shows: all of it when clear, barely any in fog.
 const lightOf = (s: Sky) => (s.fog ? 0.12 : s.storm ? 0.35 : s.rain || s.snow ? 0.45 : s.overcast ? 0.6 : 1)
 
-// Fireworks: rings of sparks that burst one after another, over whatever sky is showing.
-const BURSTS = [[260, 250, '#ffd166'], [1330, 200, '#ff6b9d'], [620, 150, '#7ee0ff'], [1040, 300, '#a5f07a'], [200, 520, '#c79bff'], [1420, 480, '#ff9f5a']] as const
+// The celebrations are scattered by hand-made "randomness": the same numbers every time, so nothing jumps on a
+// redraw, but no two pieces are alike in place, size, speed or timing.
+const rnd = (i: number, k: number) => {
+  const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453
+  return v - Math.floor(v)
+}
+const spread = (i: number, k: number, lo: number, hi: number) => lo + rnd(i, k) * (hi - lo)
+const CONFETTI_COLOURS = ['#ffd166', '#ff6b9d', '#7ee0ff', '#a5f07a', '#c79bff', '#ff9f5a']
+const colourOf = (i: number) => CONFETTI_COLOURS[Math.floor(rnd(i, 9) * CONFETTI_COLOURS.length)]
+
+// Fireworks: rings of sparks, each its own size, colour and rhythm, bursting at scattered places.
 const fireworks =
   `<style>.fw{animation:fw 1.8s ease-out infinite}@keyframes fw{0%{transform:scale(.05);opacity:0}8%{opacity:1}65%{transform:scale(1);opacity:.9}100%{transform:scale(1.15) translateY(14px);opacity:0}}</style>` +
-  BURSTS.map(([x, y, colour], i) =>
-    `<g transform="translate(${x} ${y})"><g class="fw" opacity="0" style="animation-delay:${(i * 0.45) % 1.8}s">` +
-    Array.from({ length: 16 }, (_, n) => {
-      const a = (n * Math.PI) / 8
-      const [dx, dy] = [Math.cos(a), Math.sin(a)]
-      return `<path d="M${(dx * 55).toFixed(1)} ${(dy * 55).toFixed(1)}L${(dx * 105).toFixed(1)} ${(dy * 105).toFixed(1)}" stroke="${colour}" stroke-width="5" stroke-linecap="round"/>` +
-        `<circle cx="${(dx * 132).toFixed(1)}" cy="${(dy * 132).toFixed(1)}" r="4" fill="#fff"/>`
-    }).join('') +
-    `</g></g>`).join('')
+  Array.from({ length: 9 }, (_, i) => {
+    const [x, y, size, rays] = [spread(i, 1, 130, 1470), spread(i, 2, 90, 520), spread(i, 3, 0.55, 1.15), 10 + Math.floor(rnd(i, 4) * 9)]
+    const colour = colourOf(i + 3)
+    return `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) scale(${size.toFixed(2)})"><g class="fw" opacity="0" style="animation-delay:-${spread(i, 5, 0, 2.6).toFixed(2)}s;animation-duration:${spread(i, 6, 1.4, 2.4).toFixed(2)}s">` +
+      Array.from({ length: rays }, (_, n) => {
+        const a = (n * 2 * Math.PI) / rays
+        const [dx, dy] = [Math.cos(a), Math.sin(a)]
+        return `<path d="M${(dx * 55).toFixed(1)} ${(dy * 55).toFixed(1)}L${(dx * 105).toFixed(1)} ${(dy * 105).toFixed(1)}" stroke="${colour}" stroke-width="5" stroke-linecap="round"/>` +
+          `<circle cx="${(dx * 132).toFixed(1)}" cy="${(dy * 132).toFixed(1)}" r="4" fill="#fff"/>`
+      }).join('') + `</g></g>`
+  }).join('')
 
-// Confetti: coloured paper falling and turning, all the way down the sky.
-const CONFETTI_COLOURS = ['#ffd166', '#ff6b9d', '#7ee0ff', '#a5f07a', '#c79bff', '#ff9f5a']
+// Confetti: paper falling and turning, drifting sideways, every piece its own size and speed.
 const confetti =
-  `<style>.cf{animation:cf 3.2s linear infinite}@keyframes cf{0%{transform:translateY(-40px) rotate(0)}100%{transform:translateY(960px) rotate(720deg)}}</style>` +
-  Array.from({ length: 56 }, (_, i) =>
-    `<g transform="translate(${(i * 97) % 1600} 0)"><rect class="cf" x="0" y="0" width="${9 + (i % 3) * 3}" height="${14 + (i % 4) * 2}" rx="2" fill="${CONFETTI_COLOURS[i % CONFETTI_COLOURS.length]}" style="animation-delay:-${((i * 0.37) % 3.2).toFixed(2)}s;animation-duration:${(2.6 + (i % 5) * 0.3).toFixed(1)}s;transform-box:fill-box;transform-origin:center"/></g>`).join('')
+  `<style>.cf{animation:cf 3.2s linear infinite}@keyframes cf{0%{transform:translate(0,-40px) rotate(0)}100%{transform:translate(var(--dx),960px) rotate(var(--turn))}}</style>` +
+  Array.from({ length: 70 }, (_, i) =>
+    `<g transform="translate(${spread(i, 1, 0, 1600).toFixed(0)} 0)"><rect class="cf" x="0" y="0" width="${spread(i, 2, 7, 17).toFixed(0)}" height="${spread(i, 3, 10, 24).toFixed(0)}" rx="2" fill="${colourOf(i)}" style="--dx:${spread(i, 4, -140, 140).toFixed(0)}px;--turn:${spread(i, 5, -900, 900).toFixed(0)}deg;animation-delay:-${spread(i, 6, 0, 5).toFixed(2)}s;animation-duration:${spread(i, 7, 2.2, 4.6).toFixed(2)}s;transform-box:fill-box;transform-origin:center"/></g>`).join('')
 
-// Sparkles: gold four-point stars that pop in and out over the sky.
-const STAR_AT = [[220, 160], [520, 300], [860, 120], [1180, 260], [1420, 130], [340, 520], [760, 440], [1080, 540], [1500, 420], [130, 330], [650, 560], [1300, 380]] as const
+// Sparkles: gold four-point stars of every size that pop in and out at scattered places and times.
 const stars4 =
-  `<style>.sp{animation:sp 1.4s ease-in-out infinite}@keyframes sp{0%,100%{transform:scale(0);opacity:0}50%{transform:scale(1);opacity:1}}</style>` +
-  STAR_AT.map(([x, y], i) =>
-    `<g transform="translate(${x} ${y})"><g class="sp" opacity="0" style="animation-delay:${((i * 0.23) % 1.4).toFixed(2)}s"><path d="M0 -26L6 -6L26 0L6 6L0 26L-6 6L-26 0L-6 -6Z" fill="${i % 2 ? '#fff3b0' : '#ffd166'}"/></g></g>`).join('')
+  `<style>.sp{animation:sp 1.4s ease-in-out infinite}@keyframes sp{0%,100%{transform:scale(0) rotate(0);opacity:0}50%{transform:scale(1) rotate(25deg);opacity:1}}</style>` +
+  Array.from({ length: 22 }, (_, i) =>
+    `<g transform="translate(${spread(i, 1, 60, 1540).toFixed(0)} ${spread(i, 2, 50, 620).toFixed(0)}) scale(${spread(i, 3, 0.35, 1.3).toFixed(2)})"><g class="sp" opacity="0" style="animation-delay:-${spread(i, 4, 0, 3).toFixed(2)}s;animation-duration:${spread(i, 5, 0.9, 2.2).toFixed(2)}s">` +
+    `<path d="M0 -26L6 -6L26 0L6 6L0 26L-6 6L-26 0L-6 -6Z" fill="${rnd(i, 6) > 0.5 ? '#fff3b0' : '#ffd166'}"/></g></g>`).join('')
 
-// Balloons: rising from the bottom, swaying a little.
+// Balloons: of every colour and size, rising at their own pace and swaying their own way, starting at scattered times.
 const balloons =
-  `<style>.bl{animation:bl 5s ease-in infinite}@keyframes bl{0%{transform:translate(0,0);opacity:0}8%{opacity:1}100%{transform:translate(30px,-1100px);opacity:1}}</style>` +
-  Array.from({ length: 9 }, (_, i) =>
-    `<g transform="translate(${160 + i * 170} 900)"><g class="bl" opacity="0" style="animation-delay:${((i * 0.55) % 4.4).toFixed(2)}s">` +
-    `<path d="M0 62Q-10 100 0 140" stroke="#cfd6e4" stroke-width="2" fill="none"/>` +
-    `<ellipse cx="0" cy="0" rx="34" ry="44" fill="${CONFETTI_COLOURS[i % CONFETTI_COLOURS.length]}"/><ellipse cx="-11" cy="-16" rx="7" ry="11" fill="#fff" opacity=".35"/></g></g>`).join('')
+  `<style>.bl{animation:bl 5s ease-in infinite}@keyframes bl{0%{transform:translate(0,0);opacity:0}6%{opacity:1}35%{transform:translate(var(--sx),-380px)}70%{transform:translate(calc(var(--sx) * -0.6),-780px)}100%{transform:translate(calc(var(--sx) * 0.5),-1150px);opacity:1}}</style>` +
+  Array.from({ length: 13 }, (_, i) =>
+    `<g transform="translate(${spread(i, 1, 70, 1530).toFixed(0)} 900) scale(${spread(i, 2, 0.6, 1.35).toFixed(2)})"><g class="bl" opacity="0" style="--sx:${spread(i, 3, -70, 70).toFixed(0)}px;animation-delay:-${spread(i, 4, 0, 6).toFixed(2)}s;animation-duration:${spread(i, 5, 4.2, 8).toFixed(2)}s">` +
+    `<path d="M0 44Q-8 90 2 140" stroke="#cfd6e4" stroke-width="2" fill="none"/>` +
+    `<ellipse cx="0" cy="0" rx="34" ry="44" fill="${colourOf(i + 5)}"/><ellipse cx="-11" cy="-16" rx="7" ry="11" fill="#fff" opacity=".35"/></g></g>`).join('')
 
 const PARTIES: Record<Party, string> = { fireworks, confetti, stars: stars4, balloons }
 
